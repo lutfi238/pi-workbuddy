@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CREDIT_STATUS_KEY, registerPendantTooltip } from "../src/native-tooltip-controller.js";
+import { CREDIT_STATUS_KEY, formatCreditBalance, registerPendantTooltip } from "../src/native-tooltip-controller.js";
 import { TOOLTIP_STATUS_KEY } from "../src/pendant-tooltip.js";
 
 const snapshot = () => ({ creditsTotal: 125, creditsRemaining: 90, creditsUsed: 35, packageCount: 2, fetchedAt: 1000, source: "remote", stale: false });
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function setup({ enabled = false, showBalance = false } = {}) {
+function setup({ enabled = false, showBalance = false, now } = {}) {
   const handlers = new Map(), statuses = [], balances = [], notices = [], reads = []; let command, authCalls = 0;
   let read = async () => snapshot();
   const reader = { read(...args) { reads.push(args); return read(...args); }, clear() {} };
@@ -18,7 +18,7 @@ function setup({ enabled = false, showBalance = false } = {}) {
     modelRegistry: { async getApiKeyAndHeaders(model) { authCalls++; assert.equal(model.provider,"workbuddy"); return { ok: true, apiKey:"SYNTHETIC_ACCESS", baseUrl:"https://www.workbuddy.ai/v2", headers:{"X-User-Id":"mock-user","X-Domain":"www.workbuddy.ai"} }; } },
   };
   const pi = { on(name,fn) { handlers.set(name,fn); }, registerCommand(name,config) { assert.equal(name,"workbuddy-tooltip"); command = config.handler; } };
-  const controller = registerPendantTooltip(pi,{reader,enabled,showBalance});
+  const controller = registerPendantTooltip(pi,{reader,enabled,showBalance,...(now ? { now } : {})});
   return { ctx, controller, statuses, balances, notices, reads, set read(fn) {read=fn;}, get authCalls(){return authCalls;},
     event: name => handlers.get(name)({},ctx), command: action => command(action,ctx) };
 }
@@ -136,4 +136,62 @@ test("status reports relay payload state without querying credits or exposing ac
   await s.command("status");assert.match(s.notices.at(-1),/payload=ready/);assert.equal(s.reads.length,reads);
   assert.doesNotMatch(s.notices.at(-1),/SYNTHETIC|mock-user|90|125/);
   await s.command("off");await s.command("status");assert.match(s.notices.at(-1),/payload=disabled/);
+});
+
+test("balance formatter shows per-package breakdown and remaining expiry to the left of the total", () => {
+  const now = Date.UTC(2030, 4, 1, 0, 0, 0);
+  const hour = 3_600_000, day = 86_400_000;
+  const items = Object.freeze([
+    Object.freeze({ kind: "bonus", total: 30, remaining: 10, used: 20, expiresAt: now + 2 * day + 5 * hour, expiresText: null, ResourceId: "PRIVATE" }),
+    Object.freeze({ kind: "base", total: 100, remaining: 80, used: 20, expiresAt: now + 14 * day + 3 * hour, expiresText: null }),
+    Object.freeze({ kind: "topup", total: 50, remaining: 25, used: 25, expiresAt: now + 5 * hour + 30 * 60_000, expiresText: null }),
+  ]);
+  const text = formatCreditBalance("ready", { ...snapshot(), creditsRemaining: 115,
+    packageDetails: { state: "complete", count: 3, items } }, now);
+  assert.equal(text, "WorkBuddy credits: (Base 80 · exp 14d | Top-up 25 · exp 5h 30m | Bonus 10 · exp 2d 5h) 115 left");
+  assert.doesNotMatch(text, /PRIVATE|ResourceId/);
+  assert.equal(items[0].kind, "bonus", "formatting must not mutate frozen package items");
+});
+
+test("balance formatter handles short/expired durations, server wall-clock time, unknown values, truncation, and partial state", () => {
+  const now = Date.UTC(2030, 4, 1, 0, 0, 0);
+  const minute = 60_000, hour = 3_600_000, day = 86_400_000;
+  const short = formatCreditBalance("ready", { ...snapshot(), creditsRemaining: 40, stale: true,
+    packageDetails: { state: "complete", count: 4, items: [
+      { kind: "daily", total: 10, remaining: 5, used: 5, expiresAt: null, expiresText: "2030-05-01 23:59:59" },
+      { kind: "bonus", total: 10, remaining: 10, used: 0, expiresAt: now - 1000, expiresText: null },
+      { kind: "bonus", total: 10, remaining: 10, used: 0, expiresAt: now + 30_000, expiresText: null },
+      { kind: "other", total: 15, remaining: 15, used: 0, expiresAt: now + 45 * minute, expiresText: null },
+    ] } }, now);
+  assert.equal(short, "WorkBuddy credits: (Daily 5 · exp 2030-05-01 23:59:59 server | Bonus 10 · expired | Bonus 10 · exp <1m | Pack 15 · exp 45m) 40 left (stale)");
+
+  const truncated = formatCreditBalance("ready", { ...snapshot(), creditsRemaining: 100,
+    packageDetails: { state: "partial", count: 6, items: [
+      { kind: "base", total: 50, remaining: null, used: null, expiresAt: null, expiresText: "PRIVATE\nINJECT" },
+      { kind: "bonus", total: 10, remaining: 10, used: 0, expiresAt: now + 2 * hour, expiresText: null },
+      { kind: "bonus", total: 10, remaining: 10, used: 0, expiresAt: now + 3 * day, expiresText: null },
+      { kind: "bonus", total: 10, remaining: 10, used: 0, expiresAt: now + 8 * day, expiresText: null },
+      { kind: "bonus", total: 10, remaining: 10, used: 0, expiresAt: now + 9 * day, expiresText: null },
+    ] } }, now);
+  assert.equal(truncated, "WorkBuddy credits: (Base ? · exp ? | Bonus 10 · exp 2h | Bonus 10 · exp 3d | Bonus 10 · exp 8d | +2 more | partial) 100 left");
+  assert.doesNotMatch(truncated, /PRIVATE|INJECT/);
+
+  assert.equal(formatCreditBalance("ready", { ...snapshot(), packageDetails: { state: "unavailable", count: 0, items: [] } }, now),
+    "WorkBuddy credits: 90 left");
+});
+
+test("automatic credit balance in TUI and RPC includes per-package breakdown and expiry", async () => {
+  const now = Date.UTC(2030, 4, 1, 0, 0, 0);
+  const day = 86_400_000;
+  for (const mode of ["tui", "rpc"]) {
+    const s = setup({ showBalance: true, now: () => now });
+    s.ctx.mode = mode;
+    s.read = async () => ({ ...snapshot(), packageDetails: { state: "complete", count: 2, items: [
+      { kind: "base", total: 100, remaining: 80, used: 20, expiresAt: now + 10 * day, expiresText: null },
+      { kind: "bonus", total: 25, remaining: 10, used: 15, expiresAt: now + 3 * day, expiresText: null },
+    ] } });
+    await s.event("session_start");
+    await s.controller.refresh(s.ctx);
+    assert.equal(s.balances.at(-1), "WorkBuddy credits: (Base 80 · exp 10d | Bonus 10 · exp 3d) 90 left");
+  }
 });

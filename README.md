@@ -149,7 +149,7 @@ This layer never performs login or token refresh itself: its caller must supply 
 
 ### Automatic credit balance
 
-When WorkBuddy is the active model provider, the Pi footer shows the remaining personal-account credit balance. The extension reads the summary at session start, when selecting a WorkBuddy model, and after each turn. It clears the status when switching providers or closing the session. Set `WORKBUDDY_CREDIT_STATUS=0` in the host environment to disable the plain balance. Offline sessions skip the read.
+When WorkBuddy is the active model provider, the Pi footer shows the remaining personal-account credit balance, with each separate credit grant and its remaining expiry time shown in parentheses to the left of the total when package details are available (for example, `WorkBuddy credits: (Base 80 · exp 14d | Bonus 10 · exp 2d 5h) 90 left`). At most four grants are shown inline (base/daily first, then earliest expiry), with a `+N more` or `partial` marker when applicable, and it falls back to the plain total if package details are unavailable. The extension reads credits at session start, when selecting a WorkBuddy model, and after each turn. It clears the status when switching providers or closing the session. Set `WORKBUDDY_CREDIT_STATUS=0` in the host environment to disable the plain balance. Offline sessions skip the read.
 
 In Pendant, set `pendant.extensionStatus.surface` to `statusBar`, `panel`, or `both` once in VS Code Settings. If you use an extension status allowlist, include `workbuddy.balance`. The plain status needs no adapter and appears automatically in subsequent sessions.
 

@@ -4,11 +4,67 @@ import { createTooltipAdapter, TOOLTIP_STATUS_KEY } from "./pendant-tooltip.js";
 
 export const CREDIT_STATUS_KEY = "workbuddy.balance";
 const amount = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
+const KIND_LABELS = { base: "Base", daily: "Daily", bonus: "Bonus", topup: "Top-up", other: "Pack" };
+const MAX_BALANCE_PACKAGES = 4;
+const WALL_CLOCK_PATTERN = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
+
+function formatRemainingDuration(diffMs) {
+  if (diffMs <= 0) return "expired";
+  const minute = 60_000, hour = 3_600_000, day = 86_400_000;
+  if (diffMs < minute) return "exp <1m";
+  if (diffMs < hour) return "exp " + Math.floor(diffMs / minute) + "m";
+  if (diffMs < day) {
+    const hours = Math.floor(diffMs / hour);
+    const minutes = Math.floor((diffMs % hour) / minute);
+    return minutes > 0 ? `exp ${hours}h ${minutes}m` : `exp ${hours}h`;
+  }
+  if (diffMs < 7 * day) {
+    const days = Math.floor(diffMs / day);
+    const hours = Math.floor((diffMs % day) / hour);
+    return hours > 0 ? `exp ${days}d ${hours}h` : `exp ${days}d`;
+  }
+  return "exp " + Math.floor(diffMs / day) + "d";
+}
+
+function formatPackageExpiry(item, now) {
+  if (Number.isSafeInteger(item?.expiresAt)) {
+    return Number.isFinite(now) ? formatRemainingDuration(item.expiresAt - now) : "exp ?";
+  }
+  if (typeof item?.expiresText === "string" && WALL_CLOCK_PATTERN.test(item.expiresText)) {
+    const normalized = item.expiresText.replace(" ", "T");
+    const parsed = Date.parse(normalized + "Z");
+    if (Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 19) === normalized) {
+      return "exp " + item.expiresText + " server";
+    }
+  }
+  return "exp ?";
+}
+
+export function formatCreditBalance(state, data = {}, now = Date.now()) {
+  if (state === "loading") return "WorkBuddy credits: loading…";
+  const remaining = data?.creditsRemaining;
+  if (state !== "ready" || !Number.isFinite(remaining) || remaining < 0) return "WorkBuddy credits: unavailable";
+  const total = amount.format(remaining) + (data.stale ? " left (stale)" : " left");
+  const details = data.packageDetails;
+  if (!details || !Array.isArray(details.items) || !details.items.length) return "WorkBuddy credits: " + total;
+  const items = details.items.filter(item => item && Object.hasOwn(KIND_LABELS, item.kind));
+  if (!items.length) return "WorkBuddy credits: " + total;
+  const priority = item => item.kind === "base" ? 0 : item.kind === "daily" ? 1 : 2;
+  items.sort((a, b) => priority(a) - priority(b) || (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity));
+  const shown = items.slice(0, MAX_BALANCE_PACKAGES);
+  const parts = shown.map(item => {
+    const left = Number.isFinite(item.remaining) && item.remaining >= 0 ? amount.format(item.remaining) : "?";
+    return `${KIND_LABELS[item.kind]} ${left} · ${formatPackageExpiry(item, now)}`;
+  });
+  const totalCount = Number.isSafeInteger(details.count) && details.count >= items.length ? details.count : items.length;
+  if (totalCount > shown.length) parts.push(`+${totalCount - shown.length} more`);
+  if (details.state === "partial") parts.push("partial");
+  return `WorkBuddy credits: (${parts.join(" | ")}) ${total}`;
+}
 
 /** Publish a plain footer balance and optionally send detail to the Pendant tooltip adapter. */
-export function registerPendantTooltip(pi, { reader, enabled = false, showBalance = false } = {}) {
-  const summaryReader = reader ?? createCreditsReader({ includePackageDetails: false });
-  const detailReader = reader ?? createCreditsReader();
+export function registerPendantTooltip(pi, { reader, enabled = false, showBalance = false, now = Date.now } = {}) {
+  const creditReader = reader ?? createCreditsReader();
   const wire = createTooltipAdapter();
   let active = enabled, balanceEnabled = showBalance, closed = false, generation = 0, pending, lastContext;
   const published = new Set();
@@ -23,8 +79,7 @@ export function registerPendantTooltip(pi, { reader, enabled = false, showBalanc
   function stop(ctx) {
     generation++;
     pending?.controller.abort(); pending = undefined;
-    summaryReader.clear();
-    if (detailReader !== summaryReader) detailReader.clear();
+    creditReader.clear();
     clear(ctx ?? lastContext, CREDIT_STATUS_KEY);
     clear(ctx ?? lastContext, TOOLTIP_STATUS_KEY);
     payloadState = active ? "waiting" : "disabled";
@@ -48,10 +103,7 @@ export function registerPendantTooltip(pi, { reader, enabled = false, showBalanc
       if (!current()) return;
       if (balance(ctx)) {
         try {
-          const remaining = data.creditsRemaining;
-          const label = state === "loading" ? "loading…" : Number.isFinite(remaining) && remaining >= 0
-            ? amount.format(remaining) + (data.stale ? " left (stale)" : " left") : "unavailable";
-          ctx.ui.setStatus(CREDIT_STATUS_KEY, "WorkBuddy credits: " + label);
+          ctx.ui.setStatus(CREDIT_STATUS_KEY, formatCreditBalance(state, data, now()));
           published.add(CREDIT_STATUS_KEY);
         } catch { balanceEnabled = false; clear(ctx, CREDIT_STATUS_KEY); }
       }
@@ -71,7 +123,6 @@ export function registerPendantTooltip(pi, { reader, enabled = false, showBalanc
       }
       publish("loading"); // Remove old balances while the current auth scope is being resolved.
       if (!current()) { if (pending === job) pending = undefined; return; }
-      const creditReader = relay(ctx) ? detailReader : summaryReader;
       try {
         const model = ctx.model;
         const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);

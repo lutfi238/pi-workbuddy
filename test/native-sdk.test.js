@@ -111,7 +111,8 @@ sdkTest("Pendant SDK: balance and tooltip use native Pi auth/status APIs", async
       }
     },notify(){}}});
     await ready.promise;
-    assert.equal(balances.at(-1),"WorkBuddy credits: 90 left");
+    assert.match(balances.at(-1),/^WorkBuddy credits: \(Base 80 · exp \d+d \| Bonus 10 · exp \d+d\) 90 left$/);
+    assert.doesNotMatch(balances.at(-1),/PRIVATE|ResourceId|AccountId/);
     assert.equal(reads,1);assert.equal(statuses.at(-1).state,"ready");
     assert.equal(statuses.at(-1).sessionId,session.sessionManager.getSessionId());
     assert.equal(statuses.at(-1).packageDetails.items.length,2);
