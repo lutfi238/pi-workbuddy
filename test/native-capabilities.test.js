@@ -90,12 +90,14 @@ test("mandatory reasoning and effort-specific compatibility stay model-specific"
   assert.equal(project("kimi-k2.6").compat.thinkingFormat, "deepseek");
 });
 
-test("an SG-only DeepSeek catalog retains the advertised ID, credit label and limits", () => {
-  const item = { id: "deepseek-v4.1-flash-sg", name: "DeepSeek V4.1 Flash",
+test("DeepSeek SG variants remain distinguishable when the catalog omits the suffix from the name", () => {
+  const regular = { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", supportsToolCall: true };
+  const sg = { id: "deepseek-v4.1-flash-sg", name: "DeepSeek V4.1 Flash",
     supportsToolCall: true, credits: "x0.11", maxInputTokens: 262144 };
-  const models = projectModels({ models: [item, item] });
-  assert.deepEqual(models.map(model => model.id), [item.id]);
-  const [model] = models;
-  assert.equal(model.name, "DeepSeek V4.1 Flash");
+  const alreadyNamed = { ...sg, id: "deepseek-v4.1-flash-alt-sg", name: "DeepSeek V4.1 Flash -sg" };
+  const models = projectModels({ models: [regular, sg, alreadyNamed] });
+  assert.deepEqual(models.map(model => model.id), [regular.id, sg.id, alreadyNamed.id]);
+  assert.deepEqual(models.map(model => model.name), ["DeepSeek V4.1 Flash", "DeepSeek V4.1 Flash -sg", "DeepSeek V4.1 Flash -sg"]);
+  const model = models[1];
   assert.equal(model.contextWindow, 262144);
 });

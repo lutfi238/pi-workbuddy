@@ -1,5 +1,9 @@
 # Pendant fallback recovery and package-gallery discovery
 
+> Historical investigation for 0.2.2. Current recovery restores the exact
+> saved WorkBuddy ID when available. In 0.2.8, catalog-advertised `-sg` models
+> also show the suffix in Pendant's picker; this changes the label, not routing.
+
 ## Questions and status
 
 1. **npm publication:** answered. The public registry reports `pi-workbuddy`

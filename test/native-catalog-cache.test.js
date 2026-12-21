@@ -33,6 +33,9 @@ test("cache restoration retains catalog IDs and removes untrusted fields", () =>
   stored.models.push({ ...stored.models[1], id: "external", baseUrl: "https://evil.example" });
   const result = restoreCatalog(stored, catalogCacheKey(credential()));
   assert.deepEqual(result.map(model => model.id), ["deepseek-v4.1-flash-sg", "deepseek-v4.1-flash", "default-model"]);
+  assert.equal(result[0].name, stored.models[0].name + " -sg");
+  const repacked = catalogCacheEntry(result, stored.etag);
+  assert.equal(restoreCatalog(repacked, stored.etag)[0].name, result[0].name);
   assert.equal(result[1].contextWindow, 1048576);
   assert.equal(result[1].thinkingLevelMap.max, "max");
   assert.equal(result[1].cost.input, 0);

@@ -73,7 +73,9 @@ export function projectModels(config, now = Date.now()) {
       ...(onlyReasoning ? { off: null } : vendor.off ? { off: vendor.off } : {}),
       ...(efforts?.length ? Object.fromEntries(LEVELS.map(level => [level, efforts.includes(level) ? level : null])) : {}),
     } : undefined;
-    const name = typeof item.name === "string" ? item.name.slice(0, 256) : item.id;
+    const catalogName = typeof item.name === "string" ? item.name.slice(0, 256) : item.id;
+    const name = item.id.toLowerCase().endsWith("-sg") && !catalogName.toLowerCase().endsWith("-sg")
+      ? catalogName.slice(0, 252) + " -sg" : catalogName;
     const credits = typeof item.credits === "string" ? /^x(\d{1,6}(?:\.\d{1,6})?)(?: credits)?$/i.exec(item.credits.trim())?.[1] : undefined;
     const model = {
       id: item.id, name,

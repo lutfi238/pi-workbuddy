@@ -1,10 +1,11 @@
 # Maximum-capability policy
 
-> Update for 0.2.2: DeepSeek IDs ending in `-sg` are intentionally excluded from
-> discovery, and the regional vendor profile has been removed. There are now 23
-> named vendor references plus four live routing aliases. The 28-model catalog
-> table and 24-profile validation below record the earlier 0.2.1 audit, not a
-> fresh catalog check for this release. Other capability policies are unchanged.
+> Current behavior (0.2.8): catalog-advertised `-sg` IDs are eligible for
+> discovery and show `-sg` in the display name. The regional variant uses its
+> own advertised capabilities; it does not inherit the unsuffixed vendor profile.
+> The 28-model table and 24-profile validation below record the earlier 0.2.1
+> audit. The 0.2.2 release excluded SG IDs and removed the regional profile;
+> that exclusion no longer applies.
 
 ## Operator decision
 
