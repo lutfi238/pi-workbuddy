@@ -1,0 +1,13 @@
+.dot {
+	display: inline-block;
+	width: 0.5rem;
+	height: 0.5rem;
+	margin-inline-end: 0.375rem;
+	border-radius: 50%;
+	background: var(--text-tertiary);
+	vertical-align: middle;
+}
+
+.dot[data-ok] {
+	background: var(--semantic-positive, #2e7d32);
+}

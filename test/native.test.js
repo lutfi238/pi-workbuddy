@@ -230,6 +230,24 @@ test("chat errors sanitize secrets and preserve retry/overflow classifications",
   }
 });
 
+test("chat connection errors surface only allowlisted network codes", async () => {
+  const withCode = createChatFetch({ fetch: async () => {
+    const cause = Object.assign(new Error("SECRET_CAUSE"), { code: "UND_ERR_SOCKET" });
+    throw new TypeError("fetch failed SECRET_TOKEN", { cause });
+  } });
+  await assert.rejects(
+    withCode(ORIGIN + "/v2/chat/completions", { method: "POST", body: "{}" }),
+    error => error.message === "WorkBuddy connection failed (UND_ERR_SOCKET)." && !error.message.includes("SECRET"),
+  );
+  const unknown = createChatFetch({ fetch: async () => {
+    throw Object.assign(new Error("SECRET_MSG"), { code: "SECRET_CODE" });
+  } });
+  await assert.rejects(
+    unknown(ORIGIN + "/v2/chat/completions", { method: "POST", body: "{}" }),
+    error => error.message === "WorkBuddy connection failed." && !error.message.includes("SECRET"),
+  );
+});
+
 test("status is local and refresh requires configured login", async () => {
   let command;
   const notices = [];

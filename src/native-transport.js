@@ -55,6 +55,19 @@ export function normalizeSse(body) {
   }));
 }
 
+const SAFE_NETWORK_CODE = /^(?:E(?:CONNRESET|CONNREFUSED|CONNABORTED|TIMEDOUT|PIPE|NETUNREACH|HOSTUNREACH|NOTFOUND|AI_AGAIN)|UND_ERR_(?:SOCKET|CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT|ABORTED)|ERR_(?:SSL|TLS)_[A-Z0-9_]+|CERT_[A-Z0-9_]+|TimeoutError|AbortError)$/;
+
+function safeNetworkCode(error) {
+  const seen = new Set();
+  for (let current = error, depth = 0; current && typeof current === "object" && depth < 4 && !seen.has(current); current = current.cause, depth++) {
+    seen.add(current);
+    for (const candidate of [current.code, current.name]) {
+      if (typeof candidate === "string" && SAFE_NETWORK_CODE.test(candidate)) return candidate;
+    }
+  }
+  return undefined;
+}
+
 export function createChatFetch({ fetch: fetchImpl = globalThis.fetch, gzip = true, sessionId, signal: callerSignal } = {}) {
   const conversationId = sessionId || randomUUID();
   return async (input, init) => {
@@ -87,8 +100,10 @@ export function createChatFetch({ fetch: fetchImpl = globalThis.fetch, gzip = tr
         method: "POST", headers, body: gzip ? gzipSync(body) : body,
         redirect: "error", signal,
       });
-    } catch {
-      throw new Error(signal.aborted ? "WorkBuddy request cancelled." : "WorkBuddy connection failed.");
+    } catch (error) {
+      if (signal.aborted) throw new Error("WorkBuddy request cancelled.");
+      const code = safeNetworkCode(error);
+      throw new Error(code ? "WorkBuddy connection failed (" + code + ")." : "WorkBuddy connection failed.");
     }
     if (!response.ok) {
       let code;
