@@ -1,5 +1,17 @@
 # Optional Pendant model-tooltip adapter (experimental)
 
+> **Terms and account risk.** pi-workbuddy is an independent project, not
+> affiliated with, endorsed by, or authorized by WorkBuddy or Tencent. It uses
+> internal WorkBuddy client endpoints rather than a documented public API.
+> Section 4 of the [WorkBuddy Acceptable Use Policy](https://www.workbuddy.ai/document/acceptable-use-policy)
+> restricts developing plug-ins or components designed to interoperate with
+> the service without prior written permission; see also the
+> [Service Agreement](https://www.workbuddy.ai/document/term).
+> Use may lead to restrictions, suspension, or termination of your WorkBuddy
+> account, and this provider may stop working if the service changes. Read
+> those terms and decide for yourself; the official WorkBuddy client is the
+> safest option. Full notice: [Terms and account risk](https://github.com/lutfi238/pi-workbuddy#terms-and-account-risk).
+
 For an automatic plain credit balance, set `pendant.extensionStatus.surface` to
 `statusBar`, `panel`, or `both`. If you use a status-key allowlist, include
 `workbuddy.balance`. The plain credit balance uses Pendant's built-in status

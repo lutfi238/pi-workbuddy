@@ -6,6 +6,17 @@ A **WorkBuddy AI** provider for [Pi](https://pi.dev), with browser-based account
 >
 > WorkBuddy rejected live probes of both Hy4 Flash variants with HTTP 400 / business code 11128 (channel validation). A model appearing in the catalog, including one with a credit or promotion label, does not confirm live chat access through this package.
 
+## Terms and account risk
+
+> **Read before use.**
+>
+> - pi-workbuddy is an independent project. It is not affiliated with, endorsed by, or authorized by WorkBuddy or Tencent.
+> - It uses the WorkBuddy client's internal endpoints, which are not a documented public API for third-party clients.
+> - Section 4 of the [WorkBuddy Acceptable Use Policy](https://www.workbuddy.ai/document/acceptable-use-policy) restricts developing plug-ins, external components, or other technology designed to interoperate with the service without prior written permission. See also the [WorkBuddy Service Agreement](https://www.workbuddy.ai/document/term).
+> - Using this extension may lead to account or feature restrictions, suspension, or termination of your WorkBuddy account.
+> - The extension may stop working at any time if WorkBuddy changes its service.
+> - Read those terms and decide for yourself whether to use this extension. The official WorkBuddy client is the safest option.
+
 ## Getting started
 
 Requires Node.js ≥22.19 and Pi with native provider support. Tested with Pi CLI **1.3.0** and Pendant 0.41.0's bundled Pi SDK **1.2.0**.
@@ -191,7 +202,7 @@ The `.env.example` file is a reference only: Pi and this extension do **not** au
 - Errors are sanitized. The extension does not log tokens or upstream error bodies. Pi's debugging features and other extensions remain within Pi's trust boundary.
 - Catalog entries do not prove that a model is available to your account. Reasoning and image capabilities are not fully verified live; opaque `extra_fields` and model-specific behavior may require additional adapters.
 - This version targets the inspected international production service, not the China edition, custom enterprise SSO, staging deployments, or arbitrary hosts.
-- The service may reject third-party clients, change its protocol, or impose usage terms. This extension does not bypass authentication, account permissions, or quota limits.
+- See [Terms and account risk](#terms-and-account-risk) for WorkBuddy's usage terms and the risks of using this extension. This extension does not bypass authentication, account permissions, or quota limits.
 - If login fails, do not paste tokens as a workaround. Record only the sanitized HTTP/business code and investigate compatibility.
 
 ## Legacy bridge mode (optional)
