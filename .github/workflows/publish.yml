@@ -1,0 +1,55 @@
+name: Publish to npm
+
+# Publishes with npm trusted publishing (OIDC); no npm token is stored in this repository.
+# Renaming this file breaks the trusted publisher configured on npmjs.com.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Check that every version matches the tag
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { EXTENSION_VERSION } from "./src/client-identity.js";
+            const version = path => JSON.parse(readFileSync(path, "utf8")).version;
+            const found = { "package.json": version("package.json"), "roam/plugin.json": version("roam/plugin.json"), "client-identity.js": EXTENSION_VERSION };
+            console.log(process.env.GITHUB_REF_NAME, found);
+            if (Object.values(found).some(value => "v" + value !== process.env.GITHUB_REF_NAME)) process.exit(1);
+          '
+      - run: npm run check
+      - run: npm test
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+      - run: npm publish

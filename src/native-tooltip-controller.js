@@ -157,7 +157,7 @@ export function registerPendantTooltip(pi, { reader, enabled = false, showBalanc
       }
       if (action === "status") {
         ctx.ui.notify("WorkBuddy tooltip relay: " + (active ? "enabled" : "disabled") + "; payload=" + payloadState +
-          ". Requires the optional Pendant adapter v2 (renderer + broker). No chat request sent.", "info"); return;
+          "." + (active ? "" : " Turn it on with /workbuddy-tooltip on.") + " Requires the optional Pendant adapter v2 (renderer + broker). No chat request sent.", "info"); return;
       }
       if (!["on", "refresh"].includes(action)) { ctx.ui.notify("Usage: /workbuddy-tooltip [on|off|refresh|status]", "warning"); return; }
       if (ctx.mode !== "rpc") { ctx.ui.notify("The experimental tooltip relay is for Pendant/RPC, not the CLI footer.", "warning"); return; }

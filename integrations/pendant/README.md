@@ -23,15 +23,13 @@ It is not an official Pendant API or an upstream-supported integration.
 
 ## Important boundary
 
-- The Pi extension alone cannot add arbitrary model-hover rows in Pendant 0.41.0.
+- The Pi extension alone cannot add arbitrary model-hover rows in Pendant.
 - Adapter v2 prepares modified **copies** of the webview and host status-broker bundles. Preparation
   never overwrites the installed host and does not imply that the visible UI has
   changed. Installing that copy is a separate, explicitly approved step.
-- It supports only `cdervis.vscode-pi` **0.41.0** with the exact inspected original
-  webview SHA-256:
-  `88c02dc6b1474e83fb5b8762ef1f26ae2d07abe04145b1b04f0ba519039bc38c`.
-  Its original `dist/extension.js` must also match
-  `8c449489dfba9f04fb8e96c2f09640b7ddf69900f6ca0e88ca1a4389b43714d6`.
+- It supports only `cdervis.vscode-pi` **0.41.0** and **1.3.0**. Both original
+  bundles must match the SHA-256 values reviewed for that version, listed in
+  `HOSTS` in `prepare.mjs`.
 - Other versions, changed hashes, duplicate patching, and an output path inside
   the host installation are rejected. Updates require a new review, not disabling
   the checks. Generated vendor bundles are excluded from Git and npm publication.
@@ -78,7 +76,7 @@ From the repository (the output directory must not already exist):
 
 ```powershell
 node integrations/pendant/prepare.mjs `
-  "C:/Users/YOUR_USER/.vscode/extensions/cdervis.vscode-pi-0.41.0" `
+  "C:/Users/YOUR_USER/.vscode/extensions/cdervis.vscode-pi-1.3.0" `
   "integrations/pendant/generated"
 ```
 
@@ -179,7 +177,8 @@ native renderer methods extracted from the exact shipped bundle. Preparation
 also checks that the original file is unchanged and the output parses as ESM.
 These are not a browser screenshot or a test of an applied VS Code installation.
 The operator separately confirmed the native hover, colors, per-grant balances
-and expiry dates visually in the local 0.41.0 deployment. New deployments or host
+and expiry dates visually in the local 0.41.0 deployment, and confirmed that the credit hover
+appears in a local 1.3.0 deployment. New deployments or host
 versions still need their own visible hover check.
 In particular, the regression suite now checks the default `off` status surface;
 renderer-only v1 omitted that broker gate and could not receive the payload.

@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "lutfi238.workbuddy",
-	"version": "0.2.8",
+	"version": "0.2.9",
 	"title": "WorkBuddy AI",
 	"description": "Experimental native WorkBuddy AI model provider with browser sign-in, live catalog discovery, and gzip/SSE chat transport.",
 	"icon": "smart_toy",

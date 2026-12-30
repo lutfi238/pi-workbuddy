@@ -135,7 +135,7 @@ test("status reports relay payload state without querying credits or exposing ac
   const s=setup();await s.command("on");const reads=s.reads.length;
   await s.command("status");assert.match(s.notices.at(-1),/payload=ready/);assert.equal(s.reads.length,reads);
   assert.doesNotMatch(s.notices.at(-1),/SYNTHETIC|mock-user|90|125/);
-  await s.command("off");await s.command("status");assert.match(s.notices.at(-1),/payload=disabled/);
+  await s.command("off");await s.command("status");assert.match(s.notices.at(-1),/payload=disabled\. Turn it on with \/workbuddy-tooltip on\./);
 });
 
 test("balance formatter shows per-package breakdown and remaining expiry to the left of the total", () => {

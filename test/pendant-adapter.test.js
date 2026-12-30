@@ -5,12 +5,21 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import vm from "node:vm";
-import { patchWebview, patchHostExtension, prepareAdapter, ORIGINAL_SHA256, HOST_EXTENSION_SHA256 } from "../integrations/pendant/prepare.mjs";
+import { patchWebview, patchHostExtension, prepareAdapter, HOSTS } from "../integrations/pendant/prepare.mjs";
 import { createTooltipAdapter, TOOLTIP_STATUS_KEY } from "../src/pendant-tooltip.js";
 
 const sdk = process.env.PI_SDK_TEST_PATH;
 const artifactRoot = process.env.PI_PENDANT_FIXTURE_PATH || (sdk ? dirname(dirname(sdk)) : undefined);
-const hostTest = (name, fn) => test(name, { skip: !artifactRoot && "Set PI_PENDANT_FIXTURE_PATH or PI_SDK_TEST_PATH for the original pinned Pendant artifact" }, fn);
+const hostTest = (name, options, fn = options) => test(name, { skip: artifactRoot ? options.skip : "Set PI_PENDANT_FIXTURE_PATH or PI_SDK_TEST_PATH for the original pinned Pendant artifact" }, fn);
+const version = artifactRoot && JSON.parse(readFileSync(join(artifactRoot, "package.json"), "utf8")).version;
+// Minified names differ per reviewed host build. An unlisted version must fail, not skip.
+const NAMES = {
+  "0.41.0": { grid: ["function s$(", "function o$("], find: "xn", statusEnd: "setExtensionStatusSurface(e){", target: "B", strip: "Dn",
+    tone: ["function aq(", "function am(", "aq"] },
+  "1.3.0": { grid: ["function TB(", "function PB("], find: "Vt", statusEnd: "setExtensionStatusHiddenKeys(e){", target: "G", strip: "jn",
+    tone: ["function OB(", "function Bc(", "OB"] },
+};
+const names = NAMES[version];
 const hash = value => createHash("sha256").update(value).digest("hex");
 
 test("adapter preparation rejects unknown versions/hashes without writing host files", () => {
@@ -29,15 +38,15 @@ hostTest("pinned adapter prepares a syntax-checked copy without modifying the so
   const root = artifactRoot, path = join(root,"dist/webview.js"), original = readFileSync(path);
   const dir = mkdtempSync(join(tmpdir(),"wb-adapter-"));
   try {
-    assert.equal(hash(original),ORIGINAL_SHA256);
+    assert.equal(hash(original),HOSTS[version].webviewSha256);
     const out=join(dir,"prepared"), manifest=prepareAdapter(root,out);
     assert.equal(manifest.applied,false);
     assert.equal(hash(readFileSync(join(out,"webview.js"))),manifest.preparedSha256);
     assert.equal(hash(readFileSync(join(out,"extension.js"))),manifest.brokerPreparedSha256);
-    assert.equal(hash(readFileSync(join(root,"dist/extension.js"))),HOST_EXTENSION_SHA256);
-    assert.equal(hash(readFileSync(path)),ORIGINAL_SHA256);
+    assert.equal(hash(readFileSync(join(root,"dist/extension.js"))),HOSTS[version].extensionSha256);
+    assert.equal(hash(readFileSync(path)),HOSTS[version].webviewSha256);
     assert.throws(()=>prepareAdapter(root,out),/EEXIST/);
-    assert.equal(hash(readFileSync(path)),ORIGINAL_SHA256);
+    assert.equal(hash(readFileSync(path)),HOSTS[version].webviewSha256);
   } finally { rmSync(dir,{recursive:true,force:true}); }
 });
 
@@ -45,12 +54,14 @@ hostTest("patched native renderer consumes scoped status rows and hides the enco
   const original = readFileSync(join(artifactRoot,"dist/webview.js"),"utf8");
   const patched = patchWebview(original);
   const between=(source,start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
-  const grid=between(original,"function s$(","function o$(");
+  const grid=between(original,...names.grid);
   const model=between(patched,"renderModelTooltipFor(e){","prepareModelTooltipFor(e){");
-  const status=between(patched,"setExtensionStatus(e){","setExtensionStatusSurface(e){");
+  const status=between(patched,"setExtensionStatus(e){",names.statusEnd);
   let current={sessionId:"session-1"}, refreshed=0;
   const helpers={ d:key=>key, oa:value=>String(value), Iu:model=>model.input?.includes("image"), om:()=>false,
-    ls:value=>value, gm:"openrouter", xn:(models,provider,id)=>models.find(m=>m.provider===provider&&m.id===id),
+    ls:value=>value, gm:"openrouter", Xp:"openrouter",
+    i7:value=>String(value), Sc:model=>model.input?.includes("image"), Xc:()=>false, i4:value=>value,
+    [names.find]:(models,provider,id)=>models.find(m=>m.provider===provider&&m.id===id),
     __piWorkbuddyTooltip:vm.runInNewContext(patched.slice(0,patched.indexOf("\nimport{"))+"\n__piWorkbuddyTooltip") };
   const Host=vm.runInNewContext(grid+";(class Host{"+model+status+"})",helpers);
   const host=new Host();
@@ -59,7 +70,10 @@ hostTest("patched native renderer consumes scoped status rows and hides the enco
   host.options={getModels:()=>models,getState:()=>current,extensionStatusInline:{},extensionStatusButton:{}};
   host.subscriptionUsage={get:()=>({value:null,loading:false})}; host.openRouterCredits={get:()=>({value:null})};
   host.getFooterStateSnapshot=()=>({chatGptUsageDisplayConfig:{enabled:false},openRouterCreditsDisplayConfig:{enabled:false}});
-  host.extensionStatus={entries:[]}; host.renderExtensionStatus=()=>{}; host.renderExtensionStatusTooltip=()=>({});
+  host.extensionStatus={entries:[],seenKeys:new Set()};
+  // 1.3.0 refreshes the open tooltip inside its own renderExtensionStatus(); 0.41.0 needs the patch to do it.
+  const nativeRender=between(original,"renderExtensionStatus(){","computeExtensionStatusItems(){");
+  host.renderExtensionStatus=()=>{ if(nativeRender.includes("footerTooltipController.refreshActive()")) refreshed++; }; host.renderExtensionStatusTooltip=()=>({});
   host.ui={footerTooltipController:{refresh(){},refreshActive(){refreshed++;}}};
   const packet=createTooltipAdapter().encode({v:1,provider:"workbuddy",sessionId:"session-1",state:"ready",creditsTotal:125,
     creditsRemaining:90,creditsUsed:35,packageCount:2,fetchedAt:Date.now(),source:"remote",stale:false,
@@ -71,6 +85,7 @@ hostTest("patched native renderer consumes scoped status rows and hides the enco
   host.setExtensionStatus([{key:TOOLTIP_STATUS_KEY,text:packet},{key:"other-extension",text:"Retained"}]);
   assert.equal(host.extensionStatus.entries.length,1); assert.equal(host.extensionStatus.entries[0].key,"other-extension");
   assert.equal(refreshed,1);
+  assert.equal(host.extensionStatus.seenKeys.has(TOOLTIP_STATUS_KEY),false);
   const rendered=host.renderModelTooltipFor({provider:"workbuddy",modelId:"deepseek"});
   assert.equal(rendered.rows.find(r=>r.label==="Credits remaining").value,"90");
   assert.equal(rendered.rows.find(r=>r.label==="Base credits").value,"80 / 100 left");
@@ -88,7 +103,7 @@ hostTest("patched native renderer consumes scoped status rows and hides the enco
 hostTest("broker forwards reserved tooltip data when the normal status surface is off", () => {
   const source=readFileSync(join(artifactRoot,"dist/extension.js"),"utf8"), patched=patchHostExtension(source);
   const extract=text=>text.slice(text.indexOf("broadcastExtensionStatus(){"),text.indexOf("waitForSidebarWebviewReady(",text.indexOf("broadcastExtensionStatus(){")));
-  const build=text=>vm.runInNewContext("(class Broker{"+extract(text)+"})",{B:target=>target.source+":"+(target.surfaceId??"")});
+  const build=text=>vm.runInNewContext("(class Broker{"+extract(text)+"})",{[names.target]:target=>target.source+":"+(target.surfaceId??""),Hr:undefined});
   const entries=[{key:TOOLTIP_STATUS_KEY,text:"private-credit-payload"},{key:"other-extension",text:"normal-status"}];
   function instantiate(Type,surface) {
     const broker=new Type(),frames=[];
@@ -113,8 +128,9 @@ hostTest("broker forwards reserved tooltip data when the normal status surface i
 hostTest("reserved tooltip transport never becomes a VS Code status-bar badge", () => {
   const source=patchHostExtension(readFileSync(join(artifactRoot,"dist/extension.js"),"utf8"));
   const start=source.indexOf("refreshStatusBar(){"),method=source.slice(start,source.indexOf("applyWidget(",start));
-  const Host=vm.runInNewContext("(class Host{"+method+"})",{Dn:value=>value});
-  let hidden=0,shown=0;const host=new Host();host.statusBarEnabled=true;
+  const Host=vm.runInNewContext("(class Host{"+method+"})",{[names.strip]:value=>value,h:key=>key,
+    lo:{StatusBarAlignment:{Left:1},window:{createStatusBarItem:()=>({show(){},hide(){}})}}});
+  let hidden=0,shown=0;const host=new Host();host.statusBarEnabled=true;host.hiddenKeys=new Set();
   host.statusBarItem={hide(){hidden++;},show(){shown++;}};
   host.getStatusSnapshot=()=>[{key:TOOLTIP_STATUS_KEY,text:"PRIVATE_TRANSPORT"}];host.refreshStatusBar();
   assert.equal(hidden,1);assert.equal(shown,0);
@@ -125,8 +141,8 @@ hostTest("reserved tooltip transport never becomes a VS Code status-bar badge", 
 
 hostTest("WorkBuddy credit tones match the original OpenAI remaining-quota formatter",()=>{
   const original=readFileSync(join(artifactRoot,"dist/webview.js"),"utf8");
-  const start=original.indexOf("function aq("),end=original.indexOf("function am(",start);
-  const nativeTone=vm.runInNewContext(original.slice(start,end)+";aq");
+  const start=original.indexOf(names.tone[0]),end=original.indexOf(names.tone[1],start);
+  const nativeTone=vm.runInNewContext(original.slice(start,end)+";"+names.tone[2]);
   const wire=createTooltipAdapter();
   for(const remaining of [100,50,49,15,14,0]){
     const text=wire.encode({v:1,provider:"workbuddy",sessionId:"color-test",state:"ready",creditsTotal:100,creditsRemaining:remaining,
@@ -134,4 +150,17 @@ hostTest("WorkBuddy credit tones match the original OpenAI remaining-quota forma
     const grid=wire.append({kind:"grid",rows:[]},[{key:TOOLTIP_STATUS_KEY,text}],{provider:"workbuddy",sessionId:"color-test",modelAvailable:true},1000);
     assert.equal(grid.rows.find(row=>row.label==="Credits remaining").valueTone,nativeTone({usedPercent:100-remaining}));
   }
+});
+
+hostTest("reserved tooltip transport is not offered in the status visibility picker",{skip:version==="0.41.0"&&"0.41.0 has no picker"},async()=>{
+  const source=patchHostExtension(readFileSync(join(artifactRoot,"dist/extension.js"),"utf8"));
+  const start=source.indexOf("async pickVisibleStatuses(){"),method=source.slice(start,source.indexOf("setStatusBarEnabled(",start));
+  let picker,accept,hide;
+  const Host=vm.runInNewContext("(class Host{"+method+"})",{h:key=>key,[names.strip]:value=>value,lo:{window:{createQuickPick:()=>picker={
+    onDidAccept(fn){accept=fn;},onDidHide(fn){hide=fn;},show(){},hide(){hide();},dispose(){} }}}});
+  const host=new Host();host.hiddenKeys=new Set();
+  host.getStatusSnapshot=()=>[{key:TOOLTIP_STATUS_KEY,text:"PRIVATE_TRANSPORT"},{key:"other",text:"Other"}];
+  const result=host.pickVisibleStatuses();
+  assert.deepEqual(Array.from(picker.items,item=>item.label),["other"]);
+  accept();assert.deepEqual(Array.from(await result),[]);
 });
