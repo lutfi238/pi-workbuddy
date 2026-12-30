@@ -44,7 +44,7 @@ Native request flow:
 
 `prepareRequest` exists twice, in `src/native-provider.js` and `roam/worker.ts`. Keep them in step, except that their default `maxRetries` differ (0 in Pi, 2 in Roam).
 
-Credits: `native-credits.js` (in-memory cached reader) and `native-credit-packages.js` feed `native-tooltip-controller.js`, which publishes the footer balance and the opt-in Pendant tooltip payload. `createTooltipAdapter` in `pendant-tooltip.js` must stay self-contained because its source is embedded into the patched Pendant bundle. `integrations/pendant/prepare.mjs` only writes patched copies for host builds pinned by version and hash in `HOSTS`; it must never modify an installed host. Minified names change with every Pendant release, so supporting a new one means adding a `HOSTS` entry plus matching `NAMES` in `test/pendant-adapter.test.js`.
+Credits: `native-credits.js` (in-memory cached reader) and `native-credit-packages.js` feed `native-tooltip-controller.js`, which publishes the footer balance, an automatic Pendant widget (Pendant hides extension statuses by default, but shows widgets) and the opt-in Pendant tooltip payload, which replaces the widget while it is on. `createTooltipAdapter` in `pendant-tooltip.js` must stay self-contained because its source is embedded into the patched Pendant bundle. `integrations/pendant/prepare.mjs` only writes patched copies for host builds pinned by version and hash in `HOSTS`; it must never modify an installed host. Minified names change with every Pendant release, so supporting a new one means adding a `HOSTS` entry plus matching `NAMES` in `test/pendant-adapter.test.js`.
 
 ## Invariants
 

@@ -3,6 +3,7 @@ import { ORIGIN } from "./native-client.js";
 import { createTooltipAdapter, TOOLTIP_STATUS_KEY } from "./pendant-tooltip.js";
 
 export const CREDIT_STATUS_KEY = "workbuddy.balance";
+export const CREDIT_WIDGET_KEY = "workbuddy.balance.widget";
 const amount = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
 const KIND_LABELS = { base: "Base", daily: "Daily", bonus: "Bonus", topup: "Top-up", other: "Pack" };
 const MAX_BALANCE_PACKAGES = 4;
@@ -63,7 +64,7 @@ export function formatCreditBalance(state, data = {}, now = Date.now()) {
 }
 
 /** Publish a plain footer balance and optionally send detail to the Pendant tooltip adapter. */
-export function registerPendantTooltip(pi, { reader, enabled = false, showBalance = false, now = Date.now } = {}) {
+export function registerPendantTooltip(pi, { reader, enabled = false, showBalance = false, showWidget = false, now = Date.now } = {}) {
   const creditReader = reader ?? createCreditsReader();
   const wire = createTooltipAdapter();
   let active = enabled, balanceEnabled = showBalance, closed = false, generation = 0, pending, lastContext;
@@ -71,16 +72,29 @@ export function registerPendantTooltip(pi, { reader, enabled = false, showBalanc
   let payloadState = enabled ? "waiting" : "disabled";
   const clear = (ctx, key) => {
     if (!published.delete(key)) return;
-    try { ctx?.ui?.setStatus?.(key, undefined); } catch { /* Unsupported UI must not break a turn. */ }
+    try {
+      if (key === CREDIT_WIDGET_KEY) ctx?.ui?.setWidget?.(key, undefined);
+      else ctx?.ui?.setStatus?.(key, undefined);
+    } catch { /* Unsupported UI must not break a turn. */ }
   };
   const relay = ctx => active && ctx.mode === "rpc";
   const balance = ctx => balanceEnabled && (ctx.mode === "tui" || ctx.mode === "rpc");
+  // Pendant hides extension statuses by default but always shows widgets. The hover replaces the widget.
+  const widget = ctx => showWidget && balance(ctx) && ctx.mode === "rpc" && !active && typeof ctx.ui?.setWidget === "function";
+  function publishWidget(ctx, state, text) {
+    // Appear only once a balance is known, so accounts without readable credits get no permanent notice.
+    if (!widget(ctx) || state === "unavailable") { clear(ctx, CREDIT_WIDGET_KEY); return; }
+    if (state === "loading" && !published.has(CREDIT_WIDGET_KEY)) return;
+    try { ctx.ui.setWidget(CREDIT_WIDGET_KEY, [text]); published.add(CREDIT_WIDGET_KEY); }
+    catch { showWidget = false; clear(ctx, CREDIT_WIDGET_KEY); }
+  }
   const session = ctx => ctx.sessionManager?.getSessionId?.();
   function stop(ctx) {
     generation++;
     pending?.controller.abort(); pending = undefined;
     creditReader.clear();
     clear(ctx ?? lastContext, CREDIT_STATUS_KEY);
+    clear(ctx ?? lastContext, CREDIT_WIDGET_KEY);
     clear(ctx ?? lastContext, TOOLTIP_STATUS_KEY);
     payloadState = active ? "waiting" : "disabled";
   }
@@ -102,10 +116,12 @@ export function registerPendantTooltip(pi, { reader, enabled = false, showBalanc
     const publish = (state, data = {}) => {
       if (!current()) return;
       if (balance(ctx)) {
+        const text = formatCreditBalance(state, data, now());
+        publishWidget(ctx, state, text);
         try {
-          ctx.ui.setStatus(CREDIT_STATUS_KEY, formatCreditBalance(state, data, now()));
+          ctx.ui.setStatus(CREDIT_STATUS_KEY, text);
           published.add(CREDIT_STATUS_KEY);
-        } catch { balanceEnabled = false; clear(ctx, CREDIT_STATUS_KEY); }
+        } catch { balanceEnabled = false; clear(ctx, CREDIT_STATUS_KEY); clear(ctx, CREDIT_WIDGET_KEY); }
       }
       if (relay(ctx)) {
         try {

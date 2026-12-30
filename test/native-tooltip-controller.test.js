@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CREDIT_STATUS_KEY, formatCreditBalance, registerPendantTooltip } from "../src/native-tooltip-controller.js";
+import { CREDIT_STATUS_KEY, CREDIT_WIDGET_KEY, formatCreditBalance, registerPendantTooltip } from "../src/native-tooltip-controller.js";
 import { TOOLTIP_STATUS_KEY } from "../src/pendant-tooltip.js";
 
 const snapshot = () => ({ creditsTotal: 125, creditsRemaining: 90, creditsUsed: 35, packageCount: 2, fetchedAt: 1000, source: "remote", stale: false });
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function setup({ enabled = false, showBalance = false, now } = {}) {
-  const handlers = new Map(), statuses = [], balances = [], notices = [], reads = []; let command, authCalls = 0;
+function setup({ enabled = false, showBalance = false, showWidget = false, now } = {}) {
+  const handlers = new Map(), statuses = [], balances = [], widgets = [], notices = [], reads = []; let command, authCalls = 0;
   let read = async () => snapshot();
   const reader = { read(...args) { reads.push(args); return read(...args); }, clear() {} };
   const ctx = { mode: "rpc", model: { provider: "workbuddy", id: "deepseek-v4.1-flash" },
@@ -14,12 +14,13 @@ function setup({ enabled = false, showBalance = false, now } = {}) {
     ui: { setStatus: (key,text) => {
       if (key === CREDIT_STATUS_KEY) balances.push(text);
       else { assert.equal(key,TOOLTIP_STATUS_KEY); statuses.push(text === undefined ? undefined : JSON.parse(text)); }
-    }, notify: text => notices.push(text) },
+    }, setWidget: (key,lines) => { assert.equal(key,CREDIT_WIDGET_KEY); widgets.push(lines); },
+      notify: text => notices.push(text) },
     modelRegistry: { async getApiKeyAndHeaders(model) { authCalls++; assert.equal(model.provider,"workbuddy"); return { ok: true, apiKey:"SYNTHETIC_ACCESS", baseUrl:"https://www.workbuddy.ai/v2", headers:{"X-User-Id":"mock-user","X-Domain":"www.workbuddy.ai"} }; } },
   };
   const pi = { on(name,fn) { handlers.set(name,fn); }, registerCommand(name,config) { assert.equal(name,"workbuddy-tooltip"); command = config.handler; } };
-  const controller = registerPendantTooltip(pi,{reader,enabled,showBalance,...(now ? { now } : {})});
-  return { ctx, controller, statuses, balances, notices, reads, set read(fn) {read=fn;}, get authCalls(){return authCalls;},
+  const controller = registerPendantTooltip(pi,{reader,enabled,showBalance,showWidget,...(now ? { now } : {})});
+  return { ctx, controller, statuses, balances, widgets, notices, reads, set read(fn) {read=fn;}, get authCalls(){return authCalls;},
     event: name => handlers.get(name)({},ctx), command: action => command(action,ctx) };
 }
 
@@ -44,6 +45,65 @@ test("plain credit balance starts automatically in TUI and RPC, refreshes after 
     s.ctx.model = { provider: "other", id: "selected" };
     await s.event("model_select");
     assert.equal(s.balances.at(-1), undefined);
+  }
+});
+
+test("Pendant widget appears automatically with the balance and leaves with the provider", async () => {
+  const s = setup({ showBalance: true, showWidget: true });
+  await s.event("session_start");
+  await s.controller.refresh(s.ctx);
+  assert.deepEqual(s.widgets, [["WorkBuddy credits: 90 left"]], "no loading placeholder before the first balance");
+  await s.event("agent_end");
+  await s.controller.refresh(s.ctx);
+  assert.deepEqual(s.widgets.slice(1), [["WorkBuddy credits: loading…"], ["WorkBuddy credits: 90 left"]]);
+  s.ctx.model = { provider: "other", id: "selected" };
+  await s.event("model_select");
+  assert.equal(s.widgets.at(-1), undefined);
+  s.ctx.model = { provider: "workbuddy", id: "deepseek-v4.1-flash" };
+  await s.controller.refresh(s.ctx);
+  assert.deepEqual(s.widgets.at(-1), ["WorkBuddy credits: 90 left"]);
+  await s.event("session_shutdown");
+  assert.equal(s.widgets.at(-1), undefined);
+});
+
+test("Pendant widget is replaced by the hover and returns when the hover is turned off", async () => {
+  const s = setup({ showBalance: true, showWidget: true });
+  await s.controller.refresh(s.ctx);
+  await s.command("on");
+  assert.equal(s.widgets.at(-1), undefined);
+  assert.equal(s.statuses.at(-1).state, "ready");
+  await s.command("off");
+  assert.deepEqual(s.widgets.at(-1), ["WorkBuddy credits: 90 left"]);
+});
+
+test("Pendant widget stays hidden when credits are unreadable, disabled, or in the TUI", async () => {
+  const failed = setup({ showBalance: true, showWidget: true });
+  failed.read = async () => { throw new Error("PRIVATE upstream"); };
+  await failed.controller.refresh(failed.ctx);
+  assert.deepEqual(failed.widgets, []);
+  assert.equal(failed.balances.at(-1), "WorkBuddy credits: unavailable");
+  const lost = setup({ showBalance: true, showWidget: true });
+  await lost.controller.refresh(lost.ctx);
+  lost.read = async () => { throw new Error("PRIVATE upstream"); };
+  await lost.controller.refresh(lost.ctx, true);
+  assert.equal(lost.widgets.at(-1), undefined);
+  const tui = setup({ showBalance: true, showWidget: true });
+  tui.ctx.mode = "tui";
+  await tui.controller.refresh(tui.ctx);
+  assert.deepEqual(tui.widgets, []);
+  for (const options of [{ showBalance: true }, { showWidget: true }]) {
+    const off = setup(options);
+    await off.controller.refresh(off.ctx);
+    assert.deepEqual(off.widgets, []);
+  }
+});
+
+test("a host with missing or failing widgets still gets the plain balance", async () => {
+  for (const setWidget of [undefined, () => { throw new Error("unsupported"); }]) {
+    const s = setup({ showBalance: true, showWidget: true });
+    s.ctx.ui.setWidget = setWidget;
+    await s.controller.refresh(s.ctx);
+    assert.equal(s.balances.at(-1), "WorkBuddy credits: 90 left");
   }
 });
 

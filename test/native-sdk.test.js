@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createWorkbuddyProvider } from "../src/native-provider.js";
 import { getModelBilling } from "../src/native-models.js";
 import { registerNativeLifecycle } from "../src/native-lifecycle.js";
-import { CREDIT_STATUS_KEY, registerPendantTooltip } from "../src/native-tooltip-controller.js";
+import { CREDIT_STATUS_KEY, CREDIT_WIDGET_KEY, registerPendantTooltip } from "../src/native-tooltip-controller.js";
 
 // Optional integration against Pendant's actual shipped SDK, using synthetic auth and mock catalogs only.
 const bundle = process.env.PI_SDK_TEST_PATH;
@@ -118,5 +118,29 @@ sdkTest("Pendant SDK: balance and tooltip use native Pi auth/status APIs", async
     assert.equal(statuses.at(-1).packageDetails.items.length,2);
     assert.equal(statuses.at(-1).packageDetails.items[1].expiresAt,Date.UTC(2030,5,1));
     assert.doesNotMatch(JSON.stringify(statuses),/SYNTHETIC|mock-user|Authorization|PRIVATE|ResourceId|AccountId/);
+  } finally {session?.dispose();rmSync(dir,{recursive:true,force:true});}
+});
+
+sdkTest("Pendant SDK: credit widget appears by default through the native widget API", async () => {
+  const s=setup(), dir=mkdtempSync(join(tmpdir(),"pi-workbuddy-widget-test-"));
+  let session;
+  const widgets=[], shown=Promise.withResolvers();
+  try {
+    const runtime=await s.makeRuntime();
+    const services=await s.host.createAgentSessionServices({cwd:dir,agentDir:dir,modelRuntime:runtime,
+      settingsManager:s.host.SettingsManager.inMemory({defaultProvider:"workbuddy",defaultModel:"default-model"}),
+      resourceLoaderOptions:{noExtensions:true,noSkills:true,noThemes:true,noContextFiles:true,noPromptTemplates:true,
+        extensionFactories:[pi=>{pi.registerProvider(s.makeProvider());
+          registerPendantTooltip(pi,{showBalance:true,showWidget:true,reader:{clear(){},async read(){
+            return {creditsTotal:100,creditsRemaining:90,creditsUsed:10,packageCount:1,fetchedAt:1000,source:"remote",stale:false};
+          }}});
+        }]},
+    });
+    ({session}=await s.host.createAgentSessionFromServices({services,sessionManager:s.host.SessionManager.inMemory(dir),noTools:"all"}));
+    await session.bindExtensions({mode:"rpc",uiContext:{setStatus(){},notify(){},setWidget(key,lines){
+      widgets.push([key,lines]);if(lines)shown.resolve();
+    }}});
+    await shown.promise;
+    assert.deepEqual(widgets.at(-1),[CREDIT_WIDGET_KEY,["WorkBuddy credits: 90 left"]]);
   } finally {session?.dispose();rmSync(dir,{recursive:true,force:true});}
 });
